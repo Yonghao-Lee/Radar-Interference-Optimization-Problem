@@ -1,0 +1,18 @@
+.venv/
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Course material: kept local, not redistributed
+/bv_cvxbook.pdf
+/67731_Optimization_26_27.pdf
+/Project_handout.pdf
+/radar_package/
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
