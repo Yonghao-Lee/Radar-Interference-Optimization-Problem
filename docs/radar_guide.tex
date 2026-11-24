@@ -70,6 +70,54 @@ results and must be re-measured with our real solver before going on a slide.
 \newpage
 
 %=====================================================================
+\section{What to read before starting}\label{sec:reading}
+The course is at week 6, and one chapter of the notes is one week. The solver can be built and
+explained entirely with weeks 1--6. Read list~A before writing code. List~B is only for answering the
+handout's ``to think about'' question in the interview and for Option~\ref{opt:sdr}.
+
+\paragraph{A. Required: course notes, weeks 1--6 (about 20 pages).} Read in this order.
+\begin{center}\small
+\begin{tabular}{rlll}
+\toprule
+ & Notes & Pages & What it gives the project\\
+\midrule
+1 & \S1.1.2 Matrices (Thm.~1.3, Def.~1.4) & 2--4 & eigenvalues, PSD matrices\\
+2 & \S2.1.2 Optimization (Def.~2.5--2.6, Thm.~2.7) & 15--17 & optimality conditions\\
+3 & \S3.1.1 EVD and SVD & 23--25 & the bound $f\ge\lmin(A)$\\
+4 & \S4.1.1 Gradient descent, backtracking & 31--32 & Baseline 1\\
+5 & \S4.1.2--4.1.3 Convergence; quadratics & 32--34 & why the baselines are slow\\
+6 & \S4.1.4 Acceleration (incl.\ BB, quasi-Newton) & 34--35 & faster methods (Option~\ref{opt:fo})\\
+7 & \S5.1.4 Majorization--minimization & 46--48 & Baseline 2, why it is monotone\\
+8 & \S6.1.3 Power iteration & 56--57 & $\lmax$; spectral starting point\\
+9 & \S5.1.1 Newton--Raphson & 41--43 & only for Option~\ref{opt:newton}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Then, in this guide.} Sections~2--5 (rules, problem, definitions, baselines); in
+Section~\ref{sec:sdr} only Theorem~\ref{thm:dual} and parts 1--2 of Theorem~\ref{thm:cert}, whose proofs
+use nothing beyond week 1; Options~\ref{opt:cd}, \ref{opt:fo}, \ref{opt:global} and \ref{opt:adaptive};
+Sections~\ref{sec:measured} and~9. Also read the handout pages 1--3 and 5, and
+\texttt{radar\_package/README.md}.
+
+\paragraph{B. Optional: beyond week 6 (about 10 pages).}
+\begin{center}\small
+\begin{tabular}{rlll}
+\toprule
+ & Notes & Pages & What it gives the project\\
+\midrule
+1 & \S11.1.1 Lagrangian, weak duality & 101--103 & lower bounds from multipliers\\
+2 & \S13.1.1 ``The general recipe'' & 125 & relax, bound, round\\
+3 & \S13.1.2 Semidefinite relaxation (Ex.~13.4) & 125--126 & the handout's question\\
+4 & \S10.1.3 Semidefinite programming & 96--97 & what an SDP is\\
+5 & \S12.1.2--12.1.3 Strong duality, KKT & 114--116 & part 3 of Theorem~\ref{thm:cert} only\\
+\bottomrule
+\end{tabular}
+\end{center}
+Items 1--3 are enough for a short interview answer. The parts of this guide that need list~B are
+Sections~6.1, 6.4, 6.5, part 3 of Theorem~\ref{thm:cert}, and Option~\ref{opt:sdr}; they can be skipped.
+
+%=====================================================================
 \section{The project in one page}
 
 \begin{itemize}
