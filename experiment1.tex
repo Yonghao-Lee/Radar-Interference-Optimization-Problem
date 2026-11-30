@@ -1,0 +1,217 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem{example}{Example}
+\newcommand{\He}{^{\mathsf H}}
+\newcommand{\lmin}{\lambda_{\min}}
+\newcommand{\lmax}{\lambda_{\max}}
+\newcommand{\notes}[1]{[Notes, #1]}
+\newcommand{\phase}{\operatorname{phase}}
+
+\title{Experiment 1: sphere relaxation and rounding}
+\author{Optimization 67731, Topic 2 (radar waveform design)}
+\date{30 November 2026}
+
+\begin{document}
+\maketitle
+
+\noindent ``Notes'' means the course lecture notes (67731, 2026--27). Code and raw outputs are in
+\texttt{Experiments/Experiment\_1/}.
+
+\section{Idea 1: drop the hard constraint, then round}
+
+\subsection{The problem in one line}
+
+The pulse $x\in\mathbb C^N$ has entries of modulus one; only the phases are free. The objective is
+\[
+  f(x)=\frac1N\,x\He A x,\qquad A=\sum_i c_ic_i\He-\sum_j s_js_j\He\quad\text{(Hermitian)},
+\]
+where the $c_i$ are the interferers and the $s_j$ the wanted signals. The data is scaled so that
+$\operatorname{tr}(A)/N\approx 1$ (the interference part), so a pulse with random phases has $f\approx1$.
+
+\subsection{Method}
+
+\paragraph{Step 1: the relaxation.} Every allowed pulse has $x\He x=\sum_n|x_n|^2=N$: it lies on the
+sphere of radius $\sqrt N$. Replace the $N$ constraints $|x_n|=1$ by this single one. On the sphere,
+$f(x)=x\He Ax/x\He x$ is the Rayleigh quotient of $A$. By the spectral theorem \notes{Thm.~1.3; the
+complex Hermitian case is the same with $T\to\mathsf H$}, $A=U\operatorname{Diag}(\lambda)U\He$ with
+real eigenvalues, and the Rayleigh quotient lies between the smallest and largest eigenvalue, with the
+minimum attained at the bottom eigenvector \notes{\S6.1.1, p.~54--55}. Hence
+\begin{equation}\label{eq:floor}
+  \lmin(A)\;\le\; f(x)\qquad\text{for every allowed pulse } x,
+\end{equation}
+and on the sphere the minimizer is $u=\sqrt N\,v_{\min}$, with $f(u)=\lmin(A)$.
+The floor \eqref{eq:floor} is attained by an allowed pulse only if all entries of $v_{\min}$ have the
+same size $1/\sqrt N$.
+
+\paragraph{Step 2: rounding.} $u$ is usually not allowed, so keep the phase of every entry and set its
+size to one:
+\[
+  \hat x_n=\phase(u_n)=u_n/|u_n|\qquad(\text{an entry equal to }0\text{ becomes }1).
+\]
+
+\begin{proposition}[cost of rounding]\label{prop:bound}
+$\lmin(A)\le f(\hat x)\le \lmin(A)+\bigl(\lmax(A)-\lmin(A)\bigr)\,\frac1N\sum_n\bigl(1-|u_n|\bigr)^2.$
+\end{proposition}
+\begin{proof}
+Write $A=\lmin I+B$; $B$ is positive semidefinite with $Bu=0$ and $\lmax(B)=\lmax-\lmin$. Let
+$e=\hat x-u$, so $e_n=(1-|u_n|)\phase(u_n)$. Since $\hat x\He\hat x=N$ and $Bu=0$,
+$\hat x\He A\hat x=\lmin N+e\He Be\le \lmin N+(\lmax-\lmin)\|e\|^2$. Divide by $N$.
+\end{proof}
+
+\paragraph{Step 3: computing $v_{\min}$ in the time limit.} For $N\le512$ the solver uses a full
+eigendecomposition. For larger $N$ it runs power iteration \notes{\S6.1.3, p.~56--57} on
+$\sigma I-A$: its eigenvalues are $\sigma-\lambda_k$, so if $\sigma\ge\lmax$ they are nonnegative and
+the largest belongs to $\lmin$. $\sigma$ is $1.2\times$ an estimate of $\lmax$ from 30 power steps on
+$A$. The iteration runs for half of \texttt{max\_time}; the solver returns the better of $\hat x$ and
+the given start $x_0$.
+
+\begin{example}[$N=2$]
+For $A=\begin{psmallmatrix}2&-1\\-1&2\end{psmallmatrix}$: $\lmin=1$,
+$v_{\min}=(1,1)/\sqrt2$, $u=(1,1)$ is already allowed, rounding changes nothing and $f(\hat x)=1$
+reaches the floor. For $A=\begin{psmallmatrix}1&0\\0&3\end{psmallmatrix}$: $u=(\sqrt2,0)$, rounding
+gives $\hat x=(1,1)$ and $f(\hat x)=2$, while the floor is $1$; Proposition~\ref{prop:bound} gives
+$1+2\cdot\frac12\bigl((1-\sqrt2)^2+1\bigr)\approx2.17$. Unequal entry sizes are what rounding pays for.
+\end{example}
+
+\subsection{Setup}
+
+All 12 public instances (A: $N=64$; B, C: $N=2048$, C with 16 wanted signals; D: $N=4096$).
+Apple M3, one BLAS thread, single run each.
+\emph{Exact analysis} (\texttt{idea1\_analysis.py}, \texttt{idea1\_rounding\_check.py}): exact
+eigendecomposition, not timed. \emph{Timed solver} (\texttt{idea1\_solver.py}): run through the course's
+\texttt{test\_solver.py}, short run $5$\,s and long run $20$\,s, of which the power iteration uses half.
+
+\subsection{Results}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+inst & $f(x_0)$ & $f(\text{random})$ & $\lmin$ (floor) & $\lmax$ & $|u_n|$ range & $f(\hat x)$ & Prop.~\ref{prop:bound}\\
+\midrule
+A\_1 & 0.598 & 0.224 & $-3.728$ & 27.76 & 0.80--1.24 & $-3.617$ & $-3.318$\\
+A\_2 & 0.913 & 1.105 & $-3.976$ & 24.72 & 0.94--1.06 & $-3.970$ & $-3.950$\\
+A\_3 & 0.785 & 0.392 & $-3.926$ & 19.40 & 0.81--1.19 & $-3.820$ & $-3.734$\\
+B\_1 & 0.995 & 0.995 & 0.0022 & 13.95 & 0.02--2.96 & 0.2325 & 3.472\\
+B\_2 & 1.015 & 0.986 & 0.0022 & 13.03 & 0.01--2.79 & 0.2277 & 2.964\\
+B\_3 & 0.978 & 0.976 & 0.0023 & 12.60 & 0.02--2.89 & 0.2115 & 2.976\\
+C\_1 & 1.023 & 1.001 & $-0.0043$ & 10.08 & 0.02--2.88 & 0.2114 & 2.322\\
+C\_2 & 0.996 & 1.011 & $-0.0072$ & 11.43 & 0.02--2.91 & 0.2002 & 2.934\\
+C\_3 & 0.990 & 1.017 & $-0.0055$ & 10.74 & 0.01--2.77 & 0.1977 & 2.310\\
+D\_1 & 0.988 & 0.979 & 0.0019 & 13.20 & 0.01--2.90 & 0.2181 & 3.014\\
+D\_2 & 0.993 & 1.001 & 0.0017 & 13.59 & 0.01--2.79 & 0.2063 & 3.049\\
+D\_3 & 0.992 & 0.974 & 0.0018 & 12.60 & 0.02--3.26 & 0.2202 & 2.976\\
+\bottomrule
+\end{tabular}
+\caption{Exact analysis (untimed). $u=\sqrt N v_{\min}$; $\hat x=\phase(u)$. The checks
+$f(u)=\lmin$ and $\lmin\le f(\hat x)\le$ bound passed on every instance.}
+\label{tab:exact}
+\end{table}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{short run ($5$\,s)} & \multicolumn{3}{c}{long run ($20$\,s)}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+type & inst.\,1 & inst.\,2 & inst.\,3 & inst.\,1 & inst.\,2 & inst.\,3\\
+\midrule
+A & $-3.6169$ & $-3.9704$ & $-3.8202$ & $-3.6169$ & $-3.9704$ & $-3.8202$\\
+B & 0.2186 & 0.2222 & 0.2261 & 0.2031 & 0.2194 & 0.2198\\
+C & 0.2125 & 0.2199 & 0.2118 & 0.2077 & 0.2325 & 0.2048\\
+D & 0.2125 & 0.2067 & 0.2086 & 0.2139 & 0.2095 & 0.2067\\
+\bottomrule
+\end{tabular}
+\caption{Timed solver through \texttt{test\_solver.py}: objective of the returned pulse. All 24 runs
+returned in time (A in $<0.03$\,s, B--D in $0.5\,$\texttt{max\_time}).}
+\label{tab:timed}
+\end{table}
+
+\noindent Observations:
+\begin{itemize}
+\item On type A rounding is close to the floor (within $0.1$--$3\%$): the entries of $u$ have nearly equal
+size.
+\item On B, C, D rounding gives $f\approx0.21$: about $5\times$ better than the chirp $x_0$ (which is no
+better than random phases), but about $100\times$ above the floor $\lmin\approx0.002$.
+\item The approximate (power-iteration) vector gives the same $\approx0.21$ as the exact eigenvector,
+and four times more iterations do not help reliably (C\_2 gets worse: $0.220\to0.233$).
+\item Proposition~\ref{prop:bound} is tight only on A. On B--D it gives $\approx3$, worse than random,
+because it multiplies by the whole spectral width $\lmax-\lmin\approx13$.
+\end{itemize}
+
+\subsection{Analysis: why rounding stalls near $1-\pi/4\approx0.215$}
+
+\begin{proposition}[exact split of the rounded value]\label{prop:split}
+Let $\alpha=u\He\hat x/N$ and $r=\hat x-\alpha u$ (so $u\He r=0$). Then
+\[
+  f(\hat x)=\rho\,\lmin+(1-\rho)\,R(r),\qquad
+  \rho=\frac{\bigl(\sum_n|u_n|\bigr)^2}{N^2},\qquad R(r)=\frac{r\He Ar}{r\He r}.
+\]
+\end{proposition}
+\begin{proof}
+$Au=\lmin u$ and $u\He r=0$ give $u\He Ar=\lmin u\He r=0$, so the cross terms in
+$\hat x\He A\hat x=(\alpha u+r)\He A(\alpha u+r)$ vanish:
+$\hat x\He A\hat x=|\alpha|^2\lmin N+r\He Ar$. Now $u\He\hat x=\sum_n\bar u_n u_n/|u_n|=\sum_n|u_n|$,
+so $|\alpha|^2N=(\sum_n|u_n|)^2/N=\rho N$, and $r\He r=\hat x\He\hat x-|\alpha|^2N=(1-\rho)N$.
+Divide by $N$.
+\end{proof}
+
+In words: rounding keeps a share $\rho$ of the pulse's energy along $u$, where the value is $\lmin$,
+and pushes the share $1-\rho$ into other directions, where the value is $R(r)$.
+
+\paragraph{Heuristic for $\rho$.} If the entries of $u$ look like independent complex Gaussians
+with $\mathbb E|u_n|^2=1$ (this is the normalization $\|u\|^2=N$), then $|u_n|$ has the Rayleigh density
+$2t\,e^{-t^2}$, so $\mathbb E|u_n|=\sqrt\pi/2$ and $\rho\approx(\mathbb E|u_n|)^2=\pi/4\approx0.785$.
+If moreover $r$ is spread over the spectrum like a random vector, $R(r)\approx\operatorname{tr}(A)/N=1$.
+Then $f(\hat x)\approx\frac\pi4\lmin+(1-\frac\pi4)\cdot1\approx0.215$ when $\lmin\approx0$.
+Figure~\ref{fig:hist} and Table~\ref{tab:split} test both assumptions.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth,height=5cm,xlabel={$|u_n|$},ylabel={density},
+  xmin=0,xmax=3,ymin=0,legend style={draw=none,font=\small},legend pos=north east]
+\addplot[ybar,bar width=0.1,fill=gray!35,draw=gray] table[x=x,y=density]{../results/hist_B_1.dat};
+\addlegendentry{B\_1, $N=2048$}
+\addplot[thick,domain=0:3,samples=100] {2*x*exp(-x^2)};
+\addlegendentry{$2t\,e^{-t^2}$ (complex Gaussian)}
+\end{axis}
+\end{tikzpicture}
+\caption{Entry sizes of $u=\sqrt N v_{\min}$ on B\_1 against the Rayleigh density.}
+\label{fig:hist}
+\end{figure}
+
+SPLIT_TABLE_PLACEHOLDER
+
+\subsection{What did not work, and what we learned}
+\begin{itemize}
+\item \textbf{Rounding once is the bottleneck, not the eigenvector.} On B--D the value $\approx0.21$
+is structural (Proposition~\ref{prop:split}): any low-energy vector with Gaussian-like entry sizes
+rounds to about $1-\pi/4$. Computing $v_{\min}$ more accurately cannot fix this.
+\item \textbf{An exact eigenvector is too slow and not needed.} The bottom of the spectrum is crowded,
+so power iteration converges very slowly to $v_{\min}$ (Table~\ref{tab:split}), yet its vector rounds
+equally well.
+\item \textbf{What Idea 1 does give:} the floor $\lmin(A)$ to judge every later method, a pulse
+$5\times$ better than $x_0$ on B--D, and essentially the answer on type A.
+\item \textbf{Next:} methods that stay on the constraint while optimizing (Ideas 2--4: gradient on the
+phases, MM, coordinate updates), using $\hat x$ as one of the starting points.
+\end{itemize}
+
+\subsection{Reproduce}
+{\small
+\begin{verbatim}
+python Experiments/Experiment_1/idea1_rounding_check.py         # Table 3, Figure 1 (project root)
+cd radar_package
+python test_solver.py ../Experiments/Experiment_1/idea1_solver.py   # Table 2
+\end{verbatim}}
+\noindent Table~\ref{tab:exact} comes from \texttt{idea1\_analysis.py} (see \texttt{results/analysis.txt}).
+
+\end{document}
