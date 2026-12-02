@@ -5,9 +5,9 @@ __pycache__/
 .DS_Store
 
 # Course material: kept local, not redistributed
-/bv_cvxbook.pdf
-/67731_Optimization_26_27.pdf
-/Project_handout.pdf
+/radar_package/bv_cvxbook.pdf
+/radar_package/67731_Optimization_26_27.pdf
+/radar_package/Project_handout.pdf
 /radar_package/
 
 # LaTeX build files
