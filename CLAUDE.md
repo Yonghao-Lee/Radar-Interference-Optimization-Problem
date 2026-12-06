@@ -27,8 +27,10 @@ Project_Optim/
 ├── Experiments/
 │   ├── Baselines/
 │   │   └── Baseline_1.py     gradient descent on the phases
-│   └── Idea_1/
-│       └── Idea_1.py         spectral starting point + gradient descent
+│   ├── Idea_1/Idea_1.py      spectral starting point + gradient descent
+│   ├── Idea_2/Idea_2.py      spectral starting point + L-BFGS
+│   ├── Idea_3/Idea_3.py      per-instance neural network (or plain Adam, model="direct")
+│   └── Idea_4/Idea_4.py      inverse power iteration starts + L-BFGS + restarts (best so far)
 ├── brainstorming.tex         notes: problem analysis, baselines, idea 1
 └── README.md
 ```
@@ -99,6 +101,26 @@ What we take from this:
 - On all nine large instances idea 1 beats baseline 1, in both runs. The gain is about 7–18% on B and D, and 30–36% on C in the long run. Our explanation is that on type C the eigenvectors of the smallest eigenvalues point where the wanted signals beat the interference ($\lambda_{\min} < 0$), and starting there lets the descent use them.
 - Rounding on its own is poor ($f \approx 0.22$–$0.26$). The gain comes from giving gradient descent a better place to start, from which it reaches a better local minimum, not from the rounded pulse itself.
 - The long run is still better than the short run everywhere on B, C and D, so gradient descent has not finished. The speed of the descent method is now what limits us, which points to the "faster descent" idea above.
+
+**Ideas 2–4.** Idea 2 is idea 1 with L-BFGS (quasi-Newton, end of §4.1.4) in place of gradient descent. Idea 3 runs Adam on a per-instance parametrization of the phases; the numbers below are with `model="direct"` (Adam on $\theta$ itself, no network). Idea 4 makes the starting points by inverse power iteration (§6.1.3) on $(A - \mu I)^{-1}$, using one Cholesky factorization with a shift $\mu < \lambda_{\min}$ that the factorization itself certifies (Ch. 1). It then runs L-BFGS from each start until it stalls, restarts from the next start, keeps the best, and polishes it at the end. Ideas 2 and 3 were graded with three solvers running at the same time (one thread each). Idea 4 was graded alone, which is the fair setting; in the shared run its values were up to 5% worse, because fewer restarts fit in the time.
+
+| Instance | Idea 2 short | Idea 3 short | Idea 4 short | Idea 2 long | Idea 3 long | Idea 4 long |
+|---|---|---|---|---|---|---|
+| A_1–A_3 | same as above | same | same | same | same | same |
+| B_1 | 0.01387 | 0.01536 | **0.01256** | 0.01387 | 0.01342 | **0.01256** |
+| B_2 | 0.01445 | 0.01771 | **0.01271** | 0.01421 | 0.01332 | **0.01244** |
+| B_3 | 0.01373 | 0.01841 | **0.01274** | 0.01373 | 0.01354 | **0.01274** |
+| C_1 | 0.01447 | 0.01942 | **0.01063** | 0.01432 | 0.01119 | **0.01041** |
+| C_2 | 0.01295 | 0.01081 | **0.00846** | 0.01193 | 0.00907 | **0.00830** |
+| C_3 | 0.01271 | 0.01222 | **0.00874** | 0.01234 | 0.00994 | **0.00871** |
+| D_1 | 0.01288 | 0.02268 | **0.01189** | 0.01185 | 0.01356 | **0.01110** |
+| D_2 | 0.01361 | 0.03011 | **0.01209** | 0.01246 | 0.01302 | **0.01157** |
+| D_3 | 0.01330 | 0.02250 | **0.01216** | 0.01219 | 0.01309 | **0.01160** |
+
+- Idea 4 is the best on every large instance, in both runs. Against baseline 1 in the long run it is 23–27% lower on B, 40–45% on C and 38–40% on D.
+- Idea 3 with the network (`model="mlp"`) gives, short / long: B 0.0147–0.0154 / 0.0134–0.0137, C 0.0103–0.0123 / 0.0099–0.0116, D 0.0172–0.0187 / 0.0129–0.0132. The network clearly helps in the short run (D_2: 0.0187 against 0.0301 for plain Adam) and is about equal or slightly worse in the long run. Both versions stay behind idea 4.
+- Idea 2 stops early (after 4.6–10 s in the long run on B and C) because it quits after one restart of L-BFGS that doesn't improve. Idea 4's restarts fix this.
+- The power method on $\lambda_{\max} I - A$ used in ideas 1 and 2 hardly converges: its rate is about $1 - 10^{-4}/14$ per step. So their "spectral" start is closer to a filtered random vector than to $v_{\min}$. Inverse power iteration (idea 4) is what actually reaches the low-energy subspace.
 
 Baseline 2: to be added.
 
