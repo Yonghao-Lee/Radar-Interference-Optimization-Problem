@@ -30,9 +30,11 @@ Project_Optim/
 │   ├── Idea_1/Idea_1.py      spectral starting point + gradient descent
 │   ├── Idea_2/Idea_2.py      spectral starting point + L-BFGS
 │   ├── Idea_3/Idea_3.py      per-instance neural network (or plain Adam, model="direct")
-│   └── Idea_4/Idea_4.py      inverse power iteration starts + L-BFGS + restarts (best so far)
+│   ├── Idea_4/Idea_4.py      inverse power iteration starts + L-BFGS + restarts (best so far)
+│   └── Convergence/          convergence.py: objective against time for the slides (convergence.png)
+├── submission/               solver.py (= Idea 4, runs inside the package) and requirements.txt
 ├── brainstorming.tex         notes: problem analysis, baselines, idea 1
-└── README.md
+└── README.md                 the project report
 ```
 
 The solver files add `radar_package` to the path themselves (through `Path(__file__).resolve().parents[2]`), so they can be run from anywhere.
