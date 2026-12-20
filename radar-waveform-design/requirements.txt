@@ -1,0 +1,5 @@
+numpy>=1.26
+scipy>=1.11
+# optional
+torch>=2.2      # only for the experimental neural solver (radar_waveform/solvers/neural.py)
+pytest>=8       # only for the tests

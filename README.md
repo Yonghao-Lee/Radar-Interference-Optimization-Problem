@@ -1,164 +1,141 @@
-# Radar waveform design under interference
+# Unimodular radar waveform design under interference
 
-Mid-semester project, Optimization 67731 (Hebrew University), Topic 2: radar.
-Yonghao Lee and Ziv Tamir.
+Fast solvers for a non-convex quadratic program with unit-modulus constraints: design the phases of a radar
+pulse so that it puts as little energy as possible on the other emitters in a crowded band, in a few seconds
+on one CPU core, for pulses of up to 4096 samples.
 
-## 1. The problem
+The main method, **spectral restarts**, combines inverse power iteration (to get many cheap, low-energy
+starting points) with L-BFGS on the phases. On crowded-band instances it reaches objective values
+**1.6–2.9× lower** than the classical gradient and majorization-minimization methods in the same time.
 
-A radar transmits a pulse of $N$ complex samples $x \in \mathbb{C}^N$. The amplifier runs at full power, so every
-sample has modulus one and only the phases are free. We want the pulse to put as little energy as possible on the
-other transmitters in the band, and as much as possible on a few wanted signals:
+## The problem
 
-$$\min_{x}\ f(x) = \frac{1}{N} x^H A x \quad \text{s.t.}\quad |x_n| = 1,\quad A = \sum_i c_i c_i^H - \sum_j s_j s_j^H .$$
+A pulse is a vector $x \in \mathbb{C}^N$. The radar's amplifier runs at full power, so every sample has
+modulus one and only the phases are free:
 
-**Why it is hard.** The feasible set $\{|x_n| = 1\}$ is not convex ($1$ and $-1$ are feasible, their midpoint $0$ is
-not). So the problem is not convex, even when $f$ is, and a descent method stops at whichever local minimum is
-nearest to where it started. Problems of this kind are NP-hard in general. The only bound we can compute cheaply is
-the Rayleigh quotient: $\lambda_{\min}(A) \le f(x) \le \lambda_{\max}(A)$ for every feasible pulse.
+$$
+\min_{x \in \mathbb{C}^N} \; f(x) = \frac{1}{N}\, x^H A x
+\qquad \text{s.t.} \qquad |x_n| = 1, \quad n = 1, \dots, N,
+\qquad
+A = \sum_i c_i c_i^H - \sum_j s_j s_j^H .
+$$
 
-**Instances.** A: $N = 64$ with one wanted signal. B: $N = 2048$, a crowded band. C: $N = 2048$ with 16 wanted
-signals. D: $N = 4096$. Grading runs the solver for 5 s (short) and 20 s (long) on one CPU core. Only the final
-objective counts, and the solver must return within `max_time`.
+Each interference source $c_i$ is a burst localized in time and frequency (a long tone, a short burst or a
+chirp), and $|c_i^H x|^2$ is the energy the pulse puts on it; the optional wanted signals $s_j$ reward
+correlation. $A$ is Hermitian and, with wanted signals, indefinite. The objective is a quadratic form, but the
+feasible set (a torus) is not convex, so the problem is NP-hard in general (it contains MAX-CUT-type
+problems). A lower bound comes from relaxing $|x_n| = 1$ to $\|x\|^2 = N$: then $f(x) \ge \lambda_{\min}(A)$.
 
-## 2. Methods
+This formulation follows the radar code-design literature, e.g. De Maio et al., *IEEE Trans. Signal
+Processing* 2008; Soltanalian and Stoica, *IEEE Trans. Signal Processing* 2014; Aubry et al., *IEEE Trans.
+Aerospace and Electronic Systems* 2014.
 
-All methods write $x_n = e^{i\theta_n}$, which removes the constraint:
-$F(\theta) = \frac1N x^H A x$, with gradient $\partial F/\partial\theta_n = \frac2N\,\mathrm{Im}(\overline{x_n}(Ax)_n)$.
-One evaluation of $F$ and its gradient costs one product $Ax$, that is $O(N^2)$.
+## Methods
 
-| Method | File | Starting point | Local search |
+Writing $x_n = e^{i\theta_n}$ removes the constraint:
+
+$$
+F(\theta) = \frac{1}{N}\, x(\theta)^H A\, x(\theta), \qquad
+\frac{\partial F}{\partial \theta_n} = \frac{2}{N}\, \operatorname{Im}\!\big(\overline{x_n}\,(A x)_n\big),
+$$
+
+at the cost of one product $Ax$ per gradient. All methods below are `solve(problem, time_limit)`.
+
+| Method | Idea |
+|---|---|
+| `gradient_descent` (baseline) | gradient descent on $\theta$ with Armijo backtracking, from the linear chirp |
+| `mm` (baseline) | majorization-minimization $x \leftarrow \operatorname{phase}\big((\lambda I - A)x\big)$, $\lambda \ge \lambda_{\max}(A)$; monotone, no step size |
+| `lanczos_gd` | sphere relaxation: Lanczos estimate of the bottom eigenvector of $A$, rounded to unit modulus, then gradient descent |
+| `power_lbfgs` | bottom eigenvector by the power method on $\sigma I - A$, rounded, then L-BFGS |
+| **`spectral_restarts`** | many starts from inverse power iteration, L-BFGS from each, keep the best |
+| `neural` (experimental) | a small Fourier-feature network that outputs $\theta$, trained per instance with Adam (PyTorch) |
+
+### Spectral restarts
+
+1. **Low-energy starting points.** Vectors in the span of the bottom eigenvectors of $A$ have a small
+   Rayleigh quotient, and rounding them ($\theta_n = \arg v_n$) gives good feasible pulses. The plain power
+   method converges far too slowly here (the bottom eigenvalues are about $10^{-3}$ apart while
+   $\lambda_{\max} \approx 15$), so we use **inverse power iteration**
+   $v \leftarrow (A - \mu I)^{-1} v$ with a shift $\mu < \lambda_{\min}(A)$. After $p$ steps the component
+   along eigenvector $v_i$ is scaled by $\big((\lambda_{\min} - \mu)/(\lambda_i - \mu)\big)^p$, so 10–40 steps
+   remove the high-energy directions.
+2. **Cheap solves.** One Cholesky factorization $A - \mu I = L L^H$ (done once) turns each step into two
+   triangular solves. The shift is found by trial: the factorization exists iff $A - \mu I \succ 0$, i.e. iff
+   $\mu < \lambda_{\min}(A)$.
+3. **Diversity for free.** The bottom eigenvalues are nearly equal, so different random vectors converge to
+   *different* low-energy combinations: exactly what restarts need.
+4. **Local search and budget.** SciPy's L-BFGS runs from each start until it stalls; the best local minimum is
+   kept, and when the time left is shorter than one run the best point is polished until $0.9\,T$.
+
+The module docstring of
+[`radar_waveform/solvers/spectral_restarts.py`](radar_waveform/solvers/spectral_restarts.py) explains every
+step in more detail.
+
+## Results
+
+Three random instances per scenario, one CPU thread per run, objective $f$ (lower is better), mean per
+scenario. $\lambda_{\min}(A)$ is the lower bound from the sphere relaxation.
+
+| Scenario | Time | $\lambda_{\min}(A)$ | gradient descent | MM | Lanczos + GD | power + L-BFGS | **spectral restarts** |
+|---|---|---|---|---|---|---|---|
+| crowded | 5 s | 0.0022 | 0.0285 | 0.0369 | 0.0188 | 0.0148 | **0.0125** |
+| crowded | 20 s | | 0.0192 | 0.0231 | 0.0153 | 0.0130 | **0.0117** |
+| crowded_wanted | 5 s | −0.0050 | 0.0270 | 0.0330 | 0.0157 | 0.0139 | **0.0095** |
+| crowded_wanted | 20 s | | 0.0183 | 0.0224 | 0.0112 | 0.0123 | **0.0088** |
+| long | 5 s | 0.0021 | 0.0400 | 0.0665 | 0.0274 | 0.0162 | **0.0161** |
+| long | 20 s | | 0.0227 | 0.0301 | 0.0159 | 0.0122 | **0.0108** |
+
+* Spectral restarts is the best method on 17 of the 18 instance runs of the three large scenarios; its one loss is
+  `long_0` at 5 s, where factoring the $4096 \times 4096$ matrix leaves time for only a few restarts and
+  the cheaper single start of `power_lbfgs` is slightly ahead (0.0170 vs 0.0175).
+* On the `small` scenario ($N = 64$) every method reaches the same value: the landscape is easy.
+* The starting point matters more than the local optimizer: rounding an eigenvector of the bottom of the
+  spectrum and then running L-BFGS beats running L-BFGS from the chirp, and better eigenvectors give better
+  local minima.
+* The neural solver (`neural`) did not beat the plain spectral start + gradient descent on one CPU core in
+  earlier experiments, and is not part of the benchmark.
+
+Full per-instance tables: [`results/RESULTS.md`](results/RESULTS.md) (raw data in `results/results.csv`).
+
+## Benchmark instances
+
+`radar_waveform.problem.generate(scenario, seed)` builds reproducible random instances:
+
+| Scenario | $N$ | Interference sources | Wanted signals |
 |---|---|---|---|
-| Baseline 1 | `Experiments/Baselines/Baseline_1.py` | the given chirp $x_0$ | gradient descent with backtracking (§4.1.1) |
-| Idea 1 | `Experiments/Idea_1/Idea_1.py` | rounded $v_{\min}$: power method on $\lambda_{\max}I - A$ | gradient descent |
-| Idea 2 | `Experiments/Idea_2/Idea_2.py` | same as idea 1 | L-BFGS (quasi-Newton) |
-| Idea 3 | `Experiments/Idea_3/Idea_3.py` | Lanczos $v_{\min}$, rounded | Adam on a per-instance neural network $\theta = g_w(n/N)$, or on $\theta$ directly |
-| **Idea 4 (submitted)** | `Experiments/Idea_4/Idea_4.py` | **inverse power iteration on $(A-\mu I)^{-1}$, many starts** | **L-BFGS + restarts** |
+| `small` | 64 | 16 | 1 |
+| `crowded` | 2048 | 4096 | 0 |
+| `crowded_wanted` | 2048 | 4096 | 16 |
+| `long` | 4096 | 8192 | 0 |
 
-**Idea 4, our solver**, in four steps:
+Sources are a mix of tones and chirps with random centre frequency, position, duration (from 4 samples to
+$2N$) and power (over about 30 dB), scaled so that a pulse with random phases has $f \approx 1$.
 
-1. **Low-energy starting points.** If we relax $|x_n| = 1$ to $\|x\|^2 = N$, $f$ becomes the Rayleigh quotient
-   (§6.1.1). It is small on the eigenvectors of the smallest eigenvalues of $A$. We run the power method (§6.1.3) on
-   $(A-\mu I)^{-1}$ with $\mu < \lambda_{\min}$. Its eigenvalues are $1/(\lambda_i-\mu)$, so after $p$ steps every
-   high-energy direction is damped by $\big((\lambda_{\min}-\mu)/(\lambda_i-\mu)\big)^p$, which is tiny after about
-   10 steps. The bottom eigenvalues are nearly equal, so each random vector turns into a *different* low-energy
-   vector, which gives many good starting points. Each one is rounded to modulus one: $\theta_n = \arg v_n$.
-2. **One Cholesky factorization** $A - \mu I = LL^H$, so each power step is two triangular solves. The shift is
-   chosen by trial: a successful factorization proves that $A - \mu I \succ 0$, i.e. $\mu < \lambda_{\min}$ (Ch. 1).
-3. **L-BFGS** from each start, until it stalls (relative improvement below $10^{-5}$ over 100 iterations).
-4. **Restarts:** go on to the next starting point and keep the best result. When the time left is too short for
-   another full run, continue L-BFGS from the best point instead.
+## Usage
 
-Why it beats idea 1: the power method on $\lambda_{\max}I - A$ converges at a rate of about $1 - 10^{-4}/14$ per
-step on our instances, so idea 1's "eigenvector" is really a lightly filtered random vector. Inverse power iteration
-reaches the low-energy subspace in about 10 steps. On C_2, L-BFGS from idea 2's start ends at 0.0136, and from the
-exact $v_{\min}$ at 0.0086.
-
-## 3. Results
-
-Official `test_solver.py`, lower is better. Idea 4 was graded alone. Ideas 2 and 3 were graded with three solvers
-running at the same time (one thread each).
-
-**Type A: every method reaches the global optimum.** The values are −3.6501, −3.9713 and −3.8644. Solving the
-semidefinite relaxation (§13.1.2) exactly gives the same values, and its solution has rank one, which proves they
-are optimal.
-
-**Short run (5 s)**
-
-| Instance | Baseline 1 | Idea 1 | Idea 2 | Idea 3 (Adam) | Idea 3 (network) | **Idea 4** |
-|---|---|---|---|---|---|---|
-| B_1 | 0.02098 | 0.01838 | 0.01387 | 0.01536 | 0.01470 | **0.01256** |
-| B_2 | 0.02001 | 0.01814 | 0.01445 | 0.01771 | 0.01534 | **0.01271** |
-| B_3 | 0.01986 | 0.01840 | 0.01373 | 0.01841 | 0.01544 | **0.01274** |
-| C_1 | 0.02029 | 0.01807 | 0.01447 | 0.01942 | 0.01235 | **0.01063** |
-| C_2 | 0.01798 | 0.01681 | 0.01295 | 0.01081 | 0.01029 | **0.00846** |
-| C_3 | 0.01933 | 0.01618 | 0.01271 | 0.01222 | 0.01163 | **0.00874** |
-| D_1 | 0.02622 | 0.02221 | 0.01288 | 0.02268 | 0.01725 | **0.01189** |
-| D_2 | 0.02687 | 0.02352 | 0.01361 | 0.03011 | 0.01873 | **0.01209** |
-| D_3 | 0.02577 | 0.02262 | 0.01330 | 0.02250 | 0.01793 | **0.01216** |
-
-**Long run (20 s)**
-
-| Instance | Baseline 1 | Idea 1 | Idea 2 | Idea 3 (Adam) | Idea 3 (network) | **Idea 4** |
-|---|---|---|---|---|---|---|
-| B_1 | 0.01725 | 0.01479 | 0.01387 | 0.01342 | 0.01372 | **0.01256** |
-| B_2 | 0.01614 | 0.01431 | 0.01421 | 0.01332 | 0.01343 | **0.01244** |
-| B_3 | 0.01676 | 0.01490 | 0.01373 | 0.01354 | 0.01368 | **0.01274** |
-| C_1 | 0.01735 | 0.01214 | 0.01432 | 0.01119 | 0.01159 | **0.01041** |
-| C_2 | 0.01517 | 0.00968 | 0.01193 | 0.00907 | 0.00989 | **0.00830** |
-| C_3 | 0.01562 | 0.01040 | 0.01234 | 0.00994 | 0.01030 | **0.00871** |
-| D_1 | 0.01839 | 0.01514 | 0.01185 | 0.01356 | 0.01292 | **0.01110** |
-| D_2 | 0.01911 | 0.01624 | 0.01246 | 0.01302 | 0.01321 | **0.01157** |
-| D_3 | 0.01875 | 0.01674 | 0.01219 | 0.01309 | 0.01325 | **0.01160** |
-
-Idea 4 is the best on every instance in both runs. In the long run it is 23–27% lower than baseline 1 on B,
-40–45% lower on C and 38–40% lower on D.
-
-**Objective against time** (`Experiments/Convergence/convergence.py`; one instance per type, 20 s budget, one thread):
-
-![Objective against time](Experiments/Convergence/convergence.png)
-
-What the plot shows:
-
-- **Idea 4 is close to its final value within 1–2.5 s on B and C, and within about 4.5 s on D.** So the short run
-  loses little compared with the long run. The vertical drop at the start of its curve comes after the Cholesky
-  factorization and the power steps (0.4 s for $N = 2048$, about 2 s for $N = 4096$).
-- **Baseline 1 is still going down at 18 s.** Gradient descent is slow here: the problem is badly conditioned.
-- **Idea 1 spends its first 6 s on the power method.** That is 30% of the budget, and it is barely closer to
-  $v_{\min}$ afterwards. Once it starts descending it overtakes baseline 1, but it is too late for the short run.
-- **Idea 2 stops early** (at 3.5 s on B_1 and 6 s on C_2). L-BFGS has reached a local minimum and idea 2 has
-  nothing else to try. Restarts (idea 4) make use of the rest of the time; on C_2 they find better points at 13 s
-  and 15 s.
-
-**Time and memory of the submitted solver.** It returns at 4.50 s and 18.00 s ($0.9 \cdot$ `max_time`) on every
-instance. Peak memory is about 0.2 GB on A, 0.5–0.7 GB on B and C, and 1.4–1.8 GB on D. Most of this is $A$ itself
-($N^2$ complex numbers, 268 MB for $N = 4096$) and the copy that Cholesky factors.
-
-## 4. What did not work, and what we don't know
-
-- **Rounding alone** is poor: the rounded spectral point has $f \approx 0.22$–$0.26$. Its value lies in giving the
-  local search a good place to start.
-- **Idea 2's single run** wastes up to half of the budget (see above).
-- **The neural network (idea 3)** helps Adam in the short run (D_2: 0.0187 against 0.0301 without it), but it is
-  about equal in the long run, and it stays behind L-BFGS with restarts on every instance.
-- **The power method on $\lambda_{\max}I - A$** (ideas 1 and 2) hardly converges, as explained in §2.
-- **Optimality on B, C and D is unknown.** Our values (≈ 0.008–0.013) are far above the bound
-  $\lambda_{\min} \approx -0.007$ to $0.002$. We tried to tighten the bound through the dual of the semidefinite
-  relaxation, $\max_d\ \mathrm{mean}(d) + \lambda_{\min}(A - \mathrm{diag}\,d)$, but simple subgradient ascent made
-  no progress beyond $\lambda_{\min}$. Different restarts reach different local minima, and an 8-thread run found
-  0.00830 on C_2 where the graded short run found 0.00846, so better points certainly exist.
-- **Not done:** baseline 2 (the majorization–minimization iteration $x \leftarrow \mathrm{phase}((\lambda_{\max}I - A)x)$),
-  and the rank-$r$ semidefinite starting points ($X = VV^H$).
-
-## 5. Layout and how to run
-
-```
-Project_Optim/
-├── submission/
-│   ├── solver.py             the submitted solver (= Idea 4, set up to run inside the package)
-│   └── requirements.txt
-├── Experiments/
-│   ├── Baselines/Baseline_1.py
-│   ├── Idea_1/ … Idea_4/     one file per idea; press Run for a table + the official grader
-│   └── Convergence/          convergence.py (objective against time) and convergence.png
-├── radar_package/            the course package (not included in the repository)
-├── brainstorming.tex         notes: problem analysis, baselines, idea 1
-└── CLAUDE.md                 working notes
+```bash
+pip install numpy scipy            # torch only for the neural solver, pytest for the tests
+python -m pytest tests             # quick checks (a few seconds)
+python benchmark.py --workers 4    # full benchmark, 5 s and 20 s per run (about 15 minutes)
+python benchmark.py --solvers spectral_restarts mm --scenarios crowded --seeds 1 --time-limits 5
 ```
 
+```python
+from radar_waveform import generate, objective
+from radar_waveform.solvers import get
+
+problem = generate("crowded", seed=0)
+x = get("spectral_restarts")(problem, time_limit=5.0)
+print(objective(x, problem))       # (1/N) x^H A x of the unit-modulus pulse
 ```
-cd radar_package
-python test_solver.py ../submission/solver.py                 # all instances, short and long (about 5 min)
-python test_solver.py ../Experiments/Idea_4/Idea_4.py --run short
-python ../Experiments/Convergence/convergence.py               # traces + plot (about 6 min)
-python ../Experiments/Convergence/convergence.py --plot        # plot only, from traces.json
+
+## Repository layout
+
 ```
-
-Requirements: Python 3.13, NumPy, SciPy (the submitted solver needs nothing else); PyTorch for idea 3; matplotlib
-for the plot.
-
-## References
-
-- A. De Maio, S. De Nicola, Y. Huang, S. Zhang, A. Farina, *Code design to optimize radar detection performance under accuracy and similarity constraints*, IEEE Trans. Signal Processing, 2008.
-- M. Soltanalian, P. Stoica, *Designing unimodular codes via quadratic optimization*, IEEE Trans. Signal Processing, 2014.
-- A. Aubry, A. De Maio, M. Piezzo, A. Farina, *Radar waveform design in a spectrally crowded environment via nonconvex quadratic optimization*, IEEE Trans. Aerospace and Electronic Systems, 2014.
-- J. Nocedal, S. Wright, *Numerical Optimization*, 2nd ed., Springer, 2006 (L-BFGS, Algorithm 7.4).
+radar_waveform/
+  problem.py                 instances (generate / save / load), objective, projection
+  solvers/                   one module per method, each with solve(problem, time_limit)
+benchmark.py                 time-limited single-core benchmark -> results/
+results/                     RESULTS.md, results.csv
+tests/                       pytest checks (projection, gradient, every solver on a small instance)
+```
