@@ -16,3 +16,12 @@ __pycache__/
 *.out
 *.toc
 *.synctex.gz
+*.py[cod]
+.pytest_cache/
+venv/
+.ipynb_checkpoints/
+.vscode/
+
+# Local assistant notes
+CLAUDE.md
+brainstorming.tex
