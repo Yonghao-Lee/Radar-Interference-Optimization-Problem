@@ -1,5 +1,7 @@
 # Unimodular radar waveform design under interference
 
+**Authors:** Yonghao Lee and Ziv Tamir
+
 Fast solvers for a non-convex quadratic program with unit-modulus constraints: design the phases of a radar
 pulse so that it puts as little energy as possible on the other emitters in a crowded band, in a few seconds
 on one CPU core, for pulses of up to 4096 samples.
